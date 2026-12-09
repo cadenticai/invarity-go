@@ -20,7 +20,7 @@ import (
 )
 
 // Version of this SDK.
-const Version = "0.15.0"
+const Version = "0.15.1"
 
 // DefaultCollector is where Invarity answers.
 const DefaultCollector = "https://api.invarity.io"

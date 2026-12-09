@@ -202,15 +202,24 @@ func TestHeadersBefore015(t *testing.T) {
 		"X-Reguard-Visitor":  {"forged.forged"},
 		"x-REGUARD-debug":    {"1"}, // a name in any case is the same header
 		"X-INVARITY-DEBUG":   {"1"},
-		"X-Reguarded":        {"kept"},
-		"X-Custom":           {"kept"},
+		"X-Reguarded":        {"app-own"},
+		"X-Custom":           {"app-own"},
+		// An app's or proxy's own headers can carry the address or the person under any name (0.15.1).
+		"X-Albie-Visitor": {"203.0.113.7"},
+		"X-User-Email":    {"kid@example.com"},
+		"Cf-Ray":          {"8a1b2c3d4e5f6789-EWR"},
+		// What Invarity reads to tell a browser from a tool still goes.
+		"Accept-Language":    {"en-US,en;q=0.9"},
+		"Sec-Fetch-Mode":     {"cors"},
+		"Sec-Ch-Ua-Platform": {`"macOS"`},
 	}
 	hash := visitorHash(testSecret, "203.0.113.7")
 	want := http.Header{
 		"X-Invarity-Site":    {"shop." + b64url(mac(testSecret, "prefix:shop"))[:16]},
 		"X-Invarity-Visitor": {hash + "." + b64url(mac(testSecret, "visitor-header:"+hash))[:16]},
-		"X-Reguarded":        {"kept"},
-		"X-Custom":           {"kept"},
+		"Accept-Language":    {"en-US,en;q=0.9"},
+		"Sec-Fetch-Mode":     {"cors"},
+		"Sec-Ch-Ua-Platform": {`"macOS"`},
 		"User-Agent":         {""},
 	}
 	if got := rg.headersForInvarity(r, resolvedAddress{address: "203.0.113.7"}); !reflect.DeepEqual(got, want) {

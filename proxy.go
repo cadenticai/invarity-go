@@ -14,10 +14,14 @@ import (
 
 // Never passed to Invarity: connection-level headers, and the visitor's credentials for your site.
 // (Accept-Encoding is set apart: see proxy.)
-var notForwarded = map[string]bool{
-	"connection": true, "keep-alive": true, "proxy-authenticate": true, "proxy-authorization": true,
-	"te": true, "trailer": true, "transfer-encoding": true, "upgrade": true, "host": true,
-	"content-length": true, "expect": true, "accept-encoding": true, "cookie": true, "authorization": true,
+// forwarded is the only set of request headers passed to Invarity with /_s/* (0.15.1), the same
+// list as FORWARDED in the Node SDK: what it reads to tell browsers from tools and to answer.
+// Everything else stays on your server: other cookies, credentials, and your app's and proxies' own
+// headers, which can carry a visitor's address or identity under any name.
+var forwarded = map[string]bool{"accept": true, "accept-language": true, "cache-control": true, "content-type": true, "dnt": true, "if-modified-since": true, "if-none-match": true, "next-router-prefetch": true, "origin": true, "pragma": true, "priority": true, "purpose": true, "rsc": true, "sec-gpc": true, "sec-purpose": true, "upgrade-insecure-requests": true, "user-agent": true, "x-requested-with": true}
+
+func forwardedToInvarity(k string) bool {
+	return forwarded[k] || strings.HasPrefix(k, "sec-ch-") || strings.HasPrefix(k, "sec-fetch-")
 }
 
 // Stripped from Invarity's answers (Set-Cookie is passed on separately, every one of them), except
@@ -26,10 +30,6 @@ var stripFromResponse = map[string]bool{
 	"content-encoding": true, "content-length": true, "transfer-encoding": true,
 	"connection": true, "keep-alive": true, "set-cookie": true,
 }
-
-// Headers that carry the visitor's address or where it is (set by proxies, CDNs and hosts in front
-// of your server): never passed to Invarity. The address goes as a keyed hash in x-invarity-visitor.
-var addressHeaderRe = regexp.MustCompile(`^(?:x-forwarded-for|forwarded|x-real-ip|x-original-forwarded-for|x-envoy-external-address|x-nf-client-connection-ip|x-vercel-forwarded-for|x-vercel-proxied-for|fly-client-ip)$|client-?ip|connecting-ip|^cf-ip|^cf-(?:region|metro|postal|timezone)|^x-vercel-ip-|^cloudfront-viewer-|^x-appengine-(?:user-ip|city|country|region)`)
 
 // sidCookieRe: a session id Invarity's script could have set.
 var sidCookieRe = regexp.MustCompile(`^[\w-]{1,64}$`)
@@ -84,7 +84,8 @@ func (rg *Invarity) headersForInvarity(r *http.Request, addr resolvedAddress) ht
 	out := http.Header{}
 	for name, vals := range r.Header {
 		k := strings.ToLower(name)
-		if notForwarded[k] || strings.HasPrefix(k, ":") || isReservedHeader(k) || k == "referer" || addressHeaderRe.MatchString(k) {
+		// The referer goes as its origin, the cookie as Invarity's own, the address as a keyed hash.
+		if !forwardedToInvarity(k) {
 			continue
 		}
 		v := strings.Join(vals, ", ")

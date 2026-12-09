@@ -56,17 +56,20 @@ var ignoredParams = map[string]bool{"_rsc": true, "_": true, "cb": true, "ts": t
 var pageKeys = map[string]bool{"page": true, "p": true, "offset": true, "skip": true, "start": true, "cursor": true, "after": true, "from": true}
 
 var (
-	digitsRe   = regexp.MustCompile(`^\d+$`)
-	intRe      = regexp.MustCompile(`^-?\d+$`)
-	zeroRe     = regexp.MustCompile(`^-?0+$`)
-	decimalRe  = regexp.MustCompile(`^-?\d*\.\d+$`)
-	uuidRe     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	hexRe      = regexp.MustCompile(`^[0-9a-fA-F]{16,}$`)
-	idCharsRe  = regexp.MustCompile(`^[a-zA-Z0-9_-]{16,}$`)
-	emailSegRe = regexp.MustCompile(`@|%40`)
-	emailRe    = regexp.MustCompile(`^[^@` + jsSpaceChars + `]+@[^@` + jsSpaceChars + `]+\.[^@` + jsSpaceChars + `]+$`)
-	slugRe     = regexp.MustCompile(`^[a-zA-Z0-9]+(?:[-_.][a-zA-Z0-9]+)+$`)
-	wordRe     = regexp.MustCompile(`^[\p{L}\p{N}]+$`)
+	digitsRe       = regexp.MustCompile(`^\d+$`)
+	intRe          = regexp.MustCompile(`^-?\d+$`)
+	zeroRe         = regexp.MustCompile(`^-?0+$`)
+	decimalRe      = regexp.MustCompile(`^-?\d*\.\d+$`)
+	uuidRe         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	hexRe          = regexp.MustCompile(`^[0-9a-fA-F]{16,}$`)
+	idCharsRe      = regexp.MustCompile(`^[a-zA-Z0-9_-]{16,}$`)
+	dottedRe       = regexp.MustCompile(`^[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]{10,}){1,2}$`)
+	encodedCharsRe = regexp.MustCompile(`^[A-Za-z0-9_%=+-]{16,}$`)
+	encodedMarkRe  = regexp.MustCompile(`(?i)=|%2[bf]|%3d`)
+	emailSegRe     = regexp.MustCompile(`@|%40`)
+	emailRe        = regexp.MustCompile(`^[^@` + jsSpaceChars + `]+@[^@` + jsSpaceChars + `]+\.[^@` + jsSpaceChars + `]+$`)
+	slugRe         = regexp.MustCompile(`^[a-zA-Z0-9]+(?:[-_.][a-zA-Z0-9]+)+$`)
+	wordRe         = regexp.MustCompile(`^[\p{L}\p{N}]+$`)
 )
 
 // Probe markers, matched on the value with ASCII letters lower-cased (JavaScript's /i without /u).
@@ -96,22 +99,36 @@ func asciiLower(s string) string {
 	return s
 }
 
-// idSegment is the `:id` rule: 16+ of [a-z0-9_-] with at least two digits and two letters.
+// idSegment is the `:id` rule, the same as opaque() in packages/shared/src/exchange.ts:
+//   - 16+ of [A-Za-z0-9_-] with two digits and two letters, or upper and lower case letters, or a
+//     digit and two letters and no "-";
+//   - dotted tokens: 2 or 3 parts of 10+ [A-Za-z0-9_-] (JWT-like);
+//   - 16+ of [A-Za-z0-9_%=+-] with "=" or an encoded "+", "/" or "=" (URL-encoded base64).
 func idSegment(seg string) bool {
+	if dottedRe.MatchString(seg) {
+		return true
+	}
+	if encodedCharsRe.MatchString(seg) && encodedMarkRe.MatchString(seg) {
+		return true
+	}
 	if !idCharsRe.MatchString(seg) {
 		return false
 	}
-	digits, letters := 0, 0
+	digits, letters, upper, lower := 0, 0, false, false
 	for i := 0; i < len(seg); i++ {
 		c := seg[i]
 		switch {
 		case '0' <= c && c <= '9':
 			digits++
-		case ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z'):
+		case 'a' <= c && c <= 'z':
 			letters++
+			lower = true
+		case 'A' <= c && c <= 'Z':
+			letters++
+			upper = true
 		}
 	}
-	return digits >= 2 && letters >= 2
+	return (digits > 1 && letters > 1) || (upper && lower) || (digits > 0 && letters > 1 && !strings.Contains(seg, "-"))
 }
 
 // normalizeEndpoint masks id-like path segments: numbers, UUIDs, hex, emails, long opaque tokens.
